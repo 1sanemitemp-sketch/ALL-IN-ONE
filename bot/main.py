@@ -30,7 +30,18 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def main() -> None:
-    app = ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(True).post_init(post_init).build()
+    app = (
+        ApplicationBuilder()
+        .token(config.BOT_TOKEN)
+        .concurrent_updates(True)
+        .connection_pool_size(64)  # many parallel edits when a channel gets bulk posts
+        .pool_timeout(30.0)
+        .connect_timeout(20.0)
+        .read_timeout(30.0)
+        .write_timeout(30.0)
+        .post_init(post_init)
+        .build()
+    )
     register_all(app)
     app.add_error_handler(on_error)
     app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)

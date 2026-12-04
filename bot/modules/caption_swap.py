@@ -3,11 +3,11 @@ import logging
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity, Update
 from telegram.constants import ChatType
-from telegram.error import BadRequest, RetryAfter, TelegramError
 from telegram.ext import CallbackQueryHandler, ContextTypes, MessageHandler, filters
 
 from bot.database import db
 from bot.database.models import ALL_KINDS
+from bot.utils.edit_queue import run_edit
 from bot.utils.helpers import esc, get_manageable, safe_edit
 from bot.utils.text_swap import swap_text
 
@@ -322,20 +322,14 @@ async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 kwargs["show_caption_above_media"] = True
             await context.bot.edit_message_caption(**kwargs)
 
-    try:
-        try:
-            await do_edit()
-        except RetryAfter as exc:
-            import asyncio
+    async def job():
+        ok = await run_edit(msg.chat_id, do_edit, label=f"message {msg.message_id}")
+        if ok:
+            log.info("Caption swapped in %s (message %s)", msg.chat.title, msg.message_id)
 
-            await asyncio.sleep(exc.retry_after + 1)
-            await do_edit()
-        log.info("Caption swapped in %s (message %s)", msg.chat.title, msg.message_id)
-    except BadRequest as exc:
-        if "not modified" not in str(exc).lower():
-            log.warning("Could not edit message %s in %s: %s", msg.message_id, msg.chat_id, exc)
-    except TelegramError as exc:
-        log.warning("Edit failed in %s: %s", msg.chat_id, exc)
+    # Run in the background so the update handler returns instantly and many
+    # posts can be edited at the same time (see utils/edit_queue.py).
+    context.application.create_task(job())
 
 
 def register(app) -> None:
